@@ -306,8 +306,8 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     let cell_style_nodes = style_sheet
         .children()
         .filter(|n| n.has_tag_name("cellStyles"))
-        .collect::<Vec<&XmlNode>>()[0];
-    for cell_style in cell_style_nodes.children() {
+        .flat_map(XmlNode::children);
+    for cell_style in cell_style_nodes {
         let name = get_attribute(cell_style, "name")?.to_string();
         let xf_id = get_number(cell_style, "xfId");
         let builtin_id = get_number(cell_style, "builtinId");
