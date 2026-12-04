@@ -627,6 +627,7 @@ pub(super) fn read_sheet_data<R: BufRead>(
     let mut tree = XmlTreeBuilder::new();
     let mut buffer = Vec::new();
     let mut in_sheet_data = false;
+    let mut found = false;
     let mut state = SheetDataReader {
         sheet_name,
         parser,
@@ -650,18 +651,20 @@ pub(super) fn read_sheet_data<R: BufRead>(
             Event::Eof => break,
             Event::Start(element) if !in_sheet_data && is_sheet_data(element) => {
                 in_sheet_data = true;
+                found = true;
             }
             Event::End(element)
                 if in_sheet_data && state.stack.is_empty() && is_sheet_data_end(element) =>
             {
                 in_sheet_data = false;
             }
-            Event::Empty(element) if !in_sheet_data && is_sheet_data(element) => {}
+            Event::Empty(element) if !in_sheet_data && is_sheet_data(element) => { found = true; }
             _ if in_sheet_data => state.process(&event)?,
             _ => tree.push(&event)?,
         }
         buffer.clear();
     }
+    if !found { return Err(XlsxError::Xml("Missing sheetData collection".into())); }
     Ok(SheetDataXml {
         worksheet: tree.finish()?,
         sheet_data: state.sheet_data,
