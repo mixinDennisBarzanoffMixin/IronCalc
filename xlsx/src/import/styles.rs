@@ -12,6 +12,11 @@ use crate::error::XlsxError;
 
 use super::util::{get_attribute, get_bool, get_bool_false, get_color_indexed, get_number};
 
+fn child<'a>(node: &'a XmlNode, name: &str) -> Result<&'a XmlNode, XlsxError> {
+    node.children().find(|node| node.has_tag_name(name))
+        .ok_or_else(|| XlsxError::Xml(format!("Missing {name} collection")))
+}
+
 /// Reads the workbook's `<colors><indexedColors>` palette override (OOXML §18.8.27) from the
 /// styleSheet root as `#RRGGBB` strings positioned by index. Returns `None` when the file
 /// supplies no override (the common case), so callers keep the legacy default indexed palette.
@@ -117,10 +122,7 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     }
 
     let mut fonts = Vec::new();
-    let font_nodes = style_sheet
-        .children()
-        .filter(|n| n.has_tag_name("fonts"))
-        .collect::<Vec<&XmlNode>>()[0];
+    let font_nodes = child(style_sheet, "fonts")?;
     for font in font_nodes.children() {
         let mut sz = 11;
         let mut name = "Inter".to_string();
@@ -203,10 +205,7 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     }
 
     let mut fills = Vec::new();
-    let fill_nodes = style_sheet
-        .children()
-        .filter(|n| n.has_tag_name("fills"))
-        .collect::<Vec<&XmlNode>>()[0];
+    let fill_nodes = child(style_sheet, "fills")?;
     for fill in fill_nodes.children() {
         let pattern_fill = fill
             .children()
@@ -247,10 +246,7 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     }
 
     let mut borders = Vec::new();
-    let border_nodes = style_sheet
-        .children()
-        .filter(|n| n.has_tag_name("borders"))
-        .collect::<Vec<&XmlNode>>()[0];
+    let border_nodes = child(style_sheet, "borders")?;
     for border in border_nodes.children() {
         let diagonal_up = get_bool_false(border, "diagonal_up");
         let diagonal_down = get_bool_false(border, "diagonal_down");
@@ -271,10 +267,7 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     }
 
     let mut cell_style_xfs = Vec::new();
-    let cell_style_xfs_nodes = style_sheet
-        .children()
-        .filter(|n| n.has_tag_name("cellStyleXfs"))
-        .collect::<Vec<&XmlNode>>()[0];
+    let cell_style_xfs_nodes = child(style_sheet, "cellStyleXfs")?;
     for xfs in cell_style_xfs_nodes.children() {
         let num_fmt_id = get_number(xfs, "numFmtId");
         let font_id = get_number(xfs, "fontId");
@@ -326,10 +319,7 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
     }
 
     let mut cell_xfs = Vec::new();
-    let cell_xfs_nodes = style_sheet
-        .children()
-        .filter(|n| n.has_tag_name("cellXfs"))
-        .collect::<Vec<&XmlNode>>()[0];
+    let cell_xfs_nodes = child(style_sheet, "cellXfs")?;
     for xfs in cell_xfs_nodes.children() {
         // `xfId` is optional on a cellXfs <xf> (it references cellStyleXfs;
         // many Excel/LibreOffice files omit it). Default to 0 when absent.
@@ -338,6 +328,9 @@ pub(super) fn load_styles<R: Read + std::io::Seek>(
             .map(|s| s.parse::<i32>())
             .transpose()?
             .unwrap_or(0);
+        if xf_id < 0 || xf_id as usize >= cell_style_xfs.len() {
+            return Err(XlsxError::Xml("Invalid cellXfs xfId".into()));
+        }
         let num_fmt_id = get_number(xfs, "numFmtId");
         let font_id = get_number(xfs, "fontId");
         let fill_id = get_number(xfs, "fillId");
